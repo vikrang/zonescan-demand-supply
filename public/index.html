@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Zone Scanner — Demand & Supply</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+<style>
+:root[data-theme=light]{--bg:#eef1f6;--panel:#fff;--panel2:#f3f5f9;--line:#dde2ec;--tx:#1b2333;--mut:#667189;--g:#16a34a;--r:#dc2626}:root[data-theme=light] .pill.D{background:#dcfce7}:root[data-theme=light] .pill.S{background:#fee2e2}:root[data-theme=light] .badge{background:#e3e8f2}:root[data-theme=light] .badge.live{background:#dcfce7}:root[data-theme=light] .badge.err{background:#fee2e2}:root{--bg:#0b0f17;--panel:#121826;--panel2:#171e2e;--line:#232c40;--tx:#d7deec;--mut:#7d8aa5;--g:#22c55e;--r:#ef4444;--b:#3b82f6;--y:#f5b942}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:13px/1.45 Inter,Segoe UI,system-ui,sans-serif;height:100vh;display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:14px;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+.logo{font-weight:700;font-size:15px;letter-spacing:.3px}.logo b{color:var(--b)}
+.sp{flex:1}
+input,select,button{background:var(--panel2);color:var(--tx);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font:inherit}
+button{cursor:pointer}button:hover{border-color:var(--b)}
+button.pri{background:var(--b);border-color:var(--b);color:#fff;font-weight:600}
+input[type=password]{width:230px}
+.badge{padding:3px 9px;border-radius:99px;font-size:11px;font-weight:600;background:#2a3350;color:var(--mut)}
+.badge.live{background:#0f3a24;color:var(--g)}.badge.err{background:#3d1717;color:var(--r)}
+main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 460px;gap:10px;padding:10px;min-height:0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;display:flex;flex-direction:column;min-height:0}
+.card h3{margin:0;padding:10px 14px;font-size:12px;text-transform:uppercase;letter-spacing:.8px;color:var(--mut);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px}
+.toolbar{display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.tf button.on{background:var(--b);border-color:var(--b);color:#fff}
+.price{font-size:20px;font-weight:700;margin-left:auto}
+#chartwrap{position:relative;flex:1;min-height:300px}
+#chart,#ov{position:absolute;left:0;top:0;width:100%;height:100%}#ov{pointer-events:none;z-index:10}
+.side{display:flex;flex-direction:column;gap:10px;min-height:0;overflow-y:auto;padding-right:2px}
+.side .card{flex:none!important}
+.scroll{overflow:auto;max-height:360px;flex:none}
+td,th{font-variant-numeric:tabular-nums}
+#plan{overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+th,td{padding:8px 10px;text-align:right;white-space:nowrap;font-size:12.5px}th:first-child,td:first-child{text-align:left}
+th{position:sticky;top:0;background:var(--panel);color:var(--mut);font-weight:600;font-size:11px}
+tbody tr{border-top:1px solid var(--line);cursor:pointer}tbody tr:hover{background:var(--panel2)}
+.D{color:var(--g)}.S{color:var(--r)}
+.pill{padding:1px 7px;border-radius:4px;font-size:11px;font-weight:700}
+.pill.D{background:#0f3a24}.pill.S{background:#3d1717}
+.bar{display:inline-block;height:6px;border-radius:3px;background:var(--b);vertical-align:middle}
+.params{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:10px 12px}
+.params label{display:flex;flex-direction:column;gap:3px;color:var(--mut);font-size:11px}
+dialog{background:var(--panel);color:var(--tx);border:1px solid var(--line);border-radius:12px;max-width:780px;padding:22px 26px}
+dialog::backdrop{background:#000a}
+dialog h2{margin-top:0}dialog h4{margin:16px 0 4px;color:var(--b)}dialog li{margin:3px 0}
+.note{color:var(--mut);font-size:11px;padding:8px 12px;border-top:1px solid var(--line)}
+@media(max-width:1100px){main{grid-template-columns:1fr;overflow:auto}body{height:auto}#chartwrap{min-height:420px;flex:none}.side{overflow:visible}}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">ZONE<b>SCAN</b> · Demand &amp; Supply</div>
+  <span id="status" class="badge">DEMO</span>
+  <select id="pick" title="Nifty + sub-indices and F&O universe" style="max-width:250px"><option value="">Nifty &amp; Sub-Indices / F&amp;O…</option></select>
+  <div class="sp"></div>
+  <input id="token" type="password" placeholder="Upstox access token" autocomplete="off">
+  <button class="pri" id="connect">Connect</button>
+  <button id="demo">Demo data</button>
+  <select id="mode" title="Trade style"><option value="intraday">Intraday</option><option value="short">Short positional</option><option value="swing">Swing</option><option value="long">Long term</option></select>
+  <button id="theme">Light</button>
+  <button id="about">Assumptions</button>
+</header>
+<main>
+  <section class="card">
+    <div class="toolbar">
+      <input id="sym" list="symlist" style="width:230px" placeholder="Search symbol / index / F&O" autocomplete="off"><datalist id="symlist"></datalist>
+      <div class="tf" id="tfs"></div>
+      <span class="badge" id="clock"></span>
+      <div class="price" id="price">—</div>
+    </div>
+    <div id="chartwrap"><div id="chart"></div><canvas id="ov"></canvas></div>
+  </section>
+  <aside class="side">
+    <section class="card">
+      <h3>Market scanner <span id="sstat" class="badge">idle</span></h3>
+      <div class="params">
+        <label>Universe<select id="sUni"><optgroup label="Broad indices"><option value="nifty50">Nifty 50</option><option value="niftynext50">Nifty Next 50</option><option value="nifty100" selected>Nifty 100</option><option value="nifty200">Nifty 200</option><option value="nifty500">Nifty 500</option><option value="niftymidcap100">Nifty Midcap 100</option><option value="niftymidcap150">Nifty Midcap 150</option><option value="niftysmallcap100">Nifty Smallcap 100</option><option value="niftysmallcap250">Nifty Smallcap 250</option></optgroup><optgroup label="Sectoral indices"><option value="niftybank">Nifty Bank</option><option value="niftyfinance">Nifty Financial Services</option><option value="niftyit">Nifty IT</option><option value="niftyauto">Nifty Auto</option><option value="niftypharma">Nifty Pharma</option><option value="niftyfmcg">Nifty FMCG</option><option value="niftymetal">Nifty Metal</option><option value="niftyenergy">Nifty Energy</option><option value="niftyrealty">Nifty Realty</option></optgroup><option value="custom">My symbols</option></select></label>
+        <label>Start at # / scan up to<span style="display:flex;gap:6px"><input id="sOff" type="number" value="0" style="width:50%"><input id="sMax" type="number" value="500" style="width:50%"></span></label>
+        <label>Side<select id="sSide"><option value="B">Demand &amp; supply</option><option value="D">Demand only</option><option value="S">Supply only</option></select></label>
+        <label>Within % of zone<input id="sDist" type="number" step=".25" value="1"></label>
+        <label>Min score<input id="sScore" type="number" value="60"></label>
+        <label>Fresh zones only<select id="sFresh"><option value="1">Yes</option><option value="0">No</option></select></label>
+        <label id="sCustomWrap" style="grid-column:1/3;display:none">Symbols (comma / space separated)<textarea id="sCustom" rows=2 style="background:var(--panel2);color:var(--tx);border:1px solid var(--line);border-radius:6px;padding:6px" placeholder="RELIANCE, TCS, SBIN"></textarea></label>
+        <div style="grid-column:1/3;display:flex;gap:8px"><button class="pri" id="scan" style="flex:1">Start scan</button><button id="sstop" disabled>Stop</button></div>
+        <div style="grid-column:1/3;height:5px;background:var(--panel2);border-radius:3px"><div id="sprog" class="bar" style="width:0;height:5px;display:block"></div></div>
+      </div>
+      <div class="scroll"><table><thead><tr><th>Symbol</th><th>Zone</th><th>Entry</th><th>Dist%</th><th>Score</th></tr></thead><tbody id="sbody"></tbody></table></div>
+      <div class="note">Uses the selected trade style's timeframe &amp; detection settings. Click a result to open its chart. Upstox is rate-limited (~2 symbols/sec); scans are paced accordingly.</div>
+    </section>
+    <section class="card"><h3>Trade plan <span id="mname" class="badge"></span></h3><div id="plan"></div></section>
+    <section class="card" style="flex:1.2">
+      <h3>Detected zones <span id="zcount" class="badge"></span></h3>
+      <div class="scroll"><table><thead><tr><th>Zone</th><th>Proximal</th><th>Distal</th><th>Dist%</th><th>Score</th></tr></thead><tbody id="zbody"></tbody></table></div>
+    </section>
+    <section class="card">
+      <h3>Parameters</h3>
+      <div class="params">
+        <label>Leg-out ≥ ATR ×<input id="pLeg" type="number" step=".1" value="1.5"></label>
+        <label>Base candle ≤ ATR ×<input id="pBase" type="number" step=".1" value="0.8"></label>
+        <label>Max base candles<input id="pMax" type="number" value="4"></label>
+        <label>Min score<input id="pMin" type="number" value="50"></label>
+        <label>Show fresh only<select id="pFresh"><option value="0">No</option><option value="1">Yes</option></select></label>
+        <label>Live refresh (s)<input id="pRef" type="number" value="3"></label>
+      </div>
+    </section>
+  </aside>
+</main>
+
+<dialog id="dlg">
+  <h2>Methodology &amp; Assumptions</h2>
+  <p>This scanner is a rule-based approximation of classic supply/demand (Sam Seiden / institutional order-flow) zone trading. It is an analytical aid, <b>not investment advice</b>; zone logic is subjective and these rules are my own formalisation.</p>
+  <h4>Zone construction</h4>
+  <ul>
+    <li><b>ATR</b>: 14-period Wilder ATR is the volatility yardstick for all thresholds.</li>
+    <li><b>Base</b>: 1–N consecutive candles (default 4) whose full range ≤ 0.8×ATR — a pause where orders are assumed to accumulate.</li>
+    <li><b>Leg-out</b>: the candle right after the base with body ≥ 1.5×ATR and body ≥ 60% of its range — evidence of imbalance. Up → <b>Demand</b>, Down → <b>Supply</b>.</li>
+    <li><b>Patterns</b>: Rally-Base-Rally / Drop-Base-Rally (demand); Drop-Base-Drop / Rally-Base-Drop (supply), inferred from the candle before the base.</li>
+    <li><b>Boundaries</b>: Demand proximal = highest base body-top, distal = lowest base low. Supply proximal = lowest base body-bottom, distal = highest base high. Wicks beyond the base body are treated as noise at the proximal edge.</li>
+  </ul>
+  <h4>Lifecycle</h4>
+  <ul>
+    <li><b>Untested</b>: price (on the zone's own timeframe) has not traded into the proximal line since the leg-out — always drawn.</li>
+    <li><b>Testing</b>: the current (forming) candle of the zone's timeframe is touching/breaking the zone; it keeps being drawn (marked ·T / dashed) and is deleted once the next candle of that timeframe forms.</li>
+    <li><b>Tested / invalidated</b>: any closed candle of the zone's timeframe touches the proximal line or closes beyond the distal line → zone removed. Testing is strictly per own timeframe (a daily zone is only tested by daily candles).</li>
+    <li><b>All timeframes</b>: charts always detect and draw yearly, half-yearly, quarterly, monthly, weekly, daily, 75m, 30m, 15m, 5m, 1m zones with serial codes (YDZ1, HYDZ1, QDZ1, MDZ1, WDZ1, DDZ1, 75mDZ1, 15mDZ1, 5mDZ1, … and SZ supply codes).</li>
+  </ul>
+  <h4>Score (0–100)</h4>
+  <ul>
+    <li>Leg-out strength (up to 40) · Base tightness (up to 20: fewer candles = better) · Freshness (25 fresh, 10 tested once, 0 more) · Leg-in momentum (up to 15).</li>
+  </ul>
+  <h4>Trade styles</h4><ul><li><b>Intraday</b>: 5m candles, ~5 sessions, looser leg-out (1.5�ATR), max 3 base candles � exit same day.</li><li><b>Short positional</b>: 30m candles, ~2 weeks � holds of 2�5 days.</li><li><b>Swing</b>: daily candles, ~2 years � holds of days to weeks.</li><li><b>Long term</b>: weekly candles, ~8 years, leg-out 1.3�ATR since weekly ranges are already large � holds of months to years.</li><li>Trade plan: <b>entry</b> at the nearest zone's proximal line, <b>stop</b> 0.25�ATR beyond the distal line, <b>target</b> at the nearest opposite zone (else 2R). Zones scoring below the minimum are ignored. Plans are illustrative, not recommendations; ATR is that of the chosen timeframe.</li></ul>
+  <h4>Data &amp; operational assumptions</h4>
+  <ul>
+    <li>Data from Upstox v2 historical + intraday candle APIs; minute timeframes (5m/15m/30m) are aggregated client-side from 1-minute candles (last ~10 days). 1D uses ~2 years of daily and 1W ~8 years of weekly candles.</li>
+    <li>"Live" = polling every few seconds (intraday candles + LTP), not the protobuf WebSocket feed. Latency of a few seconds is expected.</li>
+    <li>Volume, order-book depth, and gaps are not used in scoring; gaps are treated like any other candle.</li>
+    <li>Times shown in IST. Prices are unadjusted for splits/bonuses beyond what Upstox supplies.</li>
+    <li>Upstox access tokens expire daily (~3:30 AM IST); re-enter each trading day. The token is kept only in your browser's localStorage and sent to your local server, which forwards it to api.upstox.com.</li>
+    <li>Demo mode uses a synthetic random walk with occasional impulsive moves; it is for UI testing only.</li>
+    <li>Defaults are untuned heuristics. Backtest before relying on them; always use your own risk management.</li>
+  </ul>
+  <form method="dialog"><button class="pri">Close</button></form>
+</dialog>
+<script src="app.js"></script>
+</body>
+</html>
+
