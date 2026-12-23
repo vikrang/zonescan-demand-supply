@@ -1,6 +1,58 @@
 const { IST, TFS, TF_CODE, TF_NAME, ALL_TFS, DRAW_ORDER, MODES, aggregate, isLastForming, atrArr, detect, buildSeries, buildLadder, demoRaw, tickDemo, demoScanCandles } = DSEngine;
 const $ = id => document.getElementById(id);
 const INDEX0 = ['NIFTY 50', 'NSE_INDEX|Nifty 50'];
+
+const CHART_SMALL_TFS = new Set(['1m', '5m', '15m', '30m', '75m']);
+const CHART_NEAR_PCT = { '1m': 1.0, '5m': 1.5, '15m': 2.5, '30m': 3.0, '75m': 4.0 };
+const CHART_MAX_SMALL_ZONES = 3;
+function chartZoneBounds(z) {
+  const vals = [z.low, z.high, z.bottom, z.top, z.proximal, z.distal].map(Number).filter(Number.isFinite);
+  if (!vals.length) return null;
+  return [Math.min(...vals), Math.max(...vals)];
+}
+function chartZoneDistPct(z, price) {
+  const b = chartZoneBounds(z);
+  if (!b || !(price > 0)) return Infinity;
+  const d = price < b[0] ? b[0] - price : price > b[1] ? price - b[1] : 0;
+  return d / price * 100;
+}
+function chartZoneTf(z) { return String(z.tf || z.zoneTf || z.timeframe || z.tfCode || ''); }
+function chartZoneSide(z) {
+  const s = String(z.kind || z.type || z.direction || 'demand').toLowerCase();
+  return (s === 'demand' || s === 'd' || s.startsWith('dem')) ? 'demand' : 'supply';
+}
+// Per timeframe + side keep the nearest untested zone to price. Higher
+// timeframes show only that nearest zone; intraday timeframes can show up to
+// 3 zones when the extra zones are also near price.
+function selectChartZones(zones, price, keepFn) {
+  const list = (zones || []).filter(Boolean);
+  if (!list.length) return [];
+  const p = Number(price);
+  if (!(p > 0)) return list;
+  const groups = new Map();
+  for (const z of list) {
+    const key = chartZoneTf(z) + '|' + chartZoneSide(z);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(z);
+  }
+  const picked = [];
+  for (const [key, arr] of groups) {
+    const tf = key.slice(0, key.indexOf('|'));
+    const sorted = arr.slice().sort((a, b) => chartZoneDistPct(a, p) - chartZoneDistPct(b, p));
+    if (!CHART_SMALL_TFS.has(tf)) {
+      picked.push(sorted[0]);
+      continue;
+    }
+    const nearPct = CHART_NEAR_PCT[tf] ?? 2.5;
+    const keep = [sorted[0]];
+    for (let i = 1; i < sorted.length && keep.length < CHART_MAX_SMALL_ZONES; i++) {
+      if (chartZoneDistPct(sorted[i], p) <= nearPct) keep.push(sorted[i]);
+    }
+    picked.push(...keep);
+  }
+  if (keepFn) for (const z of list) if (keepFn(z) && !picked.includes(z)) picked.push(z);
+  return picked;
+}
 const st = { demo: true, tf: '15m', key: INDEX0[1], name: INDEX0[0], candles: [], zones: [], zonesByTf: {}, allZones: [], ladder: null, _times: [], timer: null, sel: null, pending: null, busy: false, lastLtp: null };
 
 // ---------- chart ----------
@@ -41,12 +93,16 @@ function drawZones() {
   octx.clearRect(0, 0, ov.width, ov.height);
   const W = $('chartwrap').clientWidth - 60;
   // Draw coarse HTF zones first (faint), then active TF zones on top, all serially labelled.
-  const list = [];
-  for (const tf of DRAW_ORDER) {
-    if (tf === st.tf) continue;
-    for (const z of (st.zonesByTf[tf] || [])) list.push(z);
-  }
-  for (const z of (st.zones || [])) list.push(z);
+  const allCandidates = [];
+  for (const tf of DRAW_ORDER) for (const z of (st.zonesByTf[tf] || [])) allCandidates.push(z);
+  const cmp = Number(st.lastLtp || (st.candles.length ? st.candles[st.candles.length - 1].close : 0));
+  const lpForKeep = st.ladder;
+  const list = selectChartZones(
+    allCandidates,
+    cmp,
+    (z) => Boolean((st.sel && st.sel.code === z.code && st.sel.tf === z.tf) ||
+      (lpForKeep && lpForKeep.valid && lpForKeep.code === z.code && lpForKeep.zoneTf === z.tf))
+  ).sort((a, b) => (a.tf === st.tf ? 1 : 0) - (b.tf === st.tf ? 1 : 0));
   for (const z of list) {
     const y1 = series.priceToCoordinate(z.proximal), y2 = series.priceToCoordinate(z.distal);
     if (y1 == null || y2 == null) continue;
